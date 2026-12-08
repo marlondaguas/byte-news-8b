@@ -10,14 +10,22 @@ pipeline {
             steps {
                 echo '1. Descargando codigo fuente desde GitHub...'
                 checkout scm
+                script {
+                    env.GIT_SHORT_COMMIT = sh(script: "git rev-parse --short HEAD", returnStdout: true).trim()
+                }
             }
         }
 
         stage('Build') {
             steps {
-                echo '2. Preparando entorno y construyendo contenedores Docker de la Entrega 1...'
-                sh 'cp .env.example .env'
-                sh 'docker compose build'
+                echo "2. Construyendo y etiquetando imagenes Docker (Build #${env.BUILD_NUMBER} - Commit ${env.GIT_SHORT_COMMIT})..."
+                sh '''
+                    cp .env.example .env
+                    docker compose build
+                    docker tag ${COMPOSE_PROJECT_NAME}-web:latest byte-news-web:build-${BUILD_NUMBER}-${GIT_SHORT_COMMIT}
+                    docker tag ${COMPOSE_PROJECT_NAME}-api:latest byte-news-api:build-${BUILD_NUMBER}-${GIT_SHORT_COMMIT}
+                    docker images | grep byte-news
+                '''
             }
         }
 
@@ -44,7 +52,7 @@ pipeline {
             sh 'docker compose down -v || true'
         }
         success {
-            echo 'RESULTADO: Pipeline completado con exito.'
+            echo "RESULTADO: Pipeline exitoso. Imagenes generadas con etiqueta build-${env.BUILD_NUMBER}-${env.GIT_SHORT_COMMIT}."
         }
         failure {
             echo 'RESULTADO: El pipeline fallo. Revisa los logs.'
