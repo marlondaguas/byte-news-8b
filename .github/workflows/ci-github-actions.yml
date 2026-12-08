@@ -1,0 +1,41 @@
+name: CI Pipeline - Byte News 8b
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1. Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: 2. Preparar variables de entorno
+        run: cp .env.example .env
+
+      - name: 3. Construir y etiquetar imagenes Docker
+        run: |
+          SHORT_SHA=$(echo "${{ github.sha }}" | cut -c1-7)
+          docker compose build
+          docker tag byte-news-8b-web:latest byte-news-web:gha-${{ github.run_number }}-$SHORT_SHA
+          docker tag byte-news-8b-api:latest byte-news-api:gha-${{ github.run_number }}-$SHORT_SHA
+          docker images | grep byte-news
+
+      - name: 4. Levantar servicios y probar comunicacion interna
+        run: |
+          docker compose up -d
+          sleep 5
+          echo "Verificando servidor Web (Nginx)..."
+          docker compose exec -T web wget -qO- http://127.0.0.1:80 > /dev/null
+          echo "Verificando comunicacion Web -> API (/api/noticias)..."
+          RESPUESTA=$(docker compose exec -T web wget -qO- http://127.0.0.1:80/api/noticias)
+          echo "Respuesta API: $RESPUESTA"
+          echo "$RESPUESTA" | grep -q "\[" || (echo "ERROR: Fallo la comunicacion entre contenedores" && exit 1)
+
+      - name: 5. Limpieza de contenedores
+        if: always()
+        run: docker compose down -v
