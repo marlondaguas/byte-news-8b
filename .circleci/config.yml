@@ -4,6 +4,8 @@ jobs:
   build-test-and-publish:
     machine:
       image: ubuntu-2204:current
+    environment:
+      COMPOSE_PROJECT_NAME: byte-news-8b
     steps:
       - checkout
 
