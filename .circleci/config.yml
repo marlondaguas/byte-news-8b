@@ -1,0 +1,49 @@
+version: 2.1
+
+jobs:
+  build-test-and-publish:
+    machine:
+      image: ubuntu-2204:current
+    steps:
+      - checkout
+
+      - run:
+          name: Preparar variables de entorno
+          command: cp .env.example .env
+
+      - run:
+          name: Construir imagenes Docker (Web y API)
+          command: docker compose build
+
+      - run:
+          name: Probar comunicacion interna Web -> API
+          command: |
+            docker compose up -d
+            sleep 5
+            docker compose exec -T web wget -qO- http://127.0.0.1:80 > /dev/null
+            RESPUESTA=$(docker compose exec -T web wget -qO- http://127.0.0.1:80/api/noticias)
+            echo "Respuesta API en CircleCI: $RESPUESTA"
+            echo "$RESPUESTA" | grep -q "\[" || (echo "ERROR: Fallo comunicacion" && exit 1)
+            docker compose down -v
+
+      - run:
+          name: Publicar imagenes etiquetadas en Docker Hub
+          command: |
+            SHORT_SHA=$(echo "$CIRCLE_SHA1" | cut -c1-7)
+            echo "$DOCKERHUB_PASSWORD" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+            docker tag byte-news-8b-web:latest $DOCKERHUB_USERNAME/byte-news-web:latest
+            docker tag byte-news-8b-web:latest $DOCKERHUB_USERNAME/byte-news-web:circleci-$CIRCLE_BUILD_NUM-$SHORT_SHA
+            docker tag byte-news-8b-api:latest $DOCKERHUB_USERNAME/byte-news-api:latest
+            docker tag byte-news-8b-api:latest $DOCKERHUB_USERNAME/byte-news-api:circleci-$CIRCLE_BUILD_NUM-$SHORT_SHA
+            docker push $DOCKERHUB_USERNAME/byte-news-web:latest
+            docker push $DOCKERHUB_USERNAME/byte-news-web:circleci-$CIRCLE_BUILD_NUM-$SHORT_SHA
+            docker push $DOCKERHUB_USERNAME/byte-news-api:latest
+            docker push $DOCKERHUB_USERNAME/byte-news-api:circleci-$CIRCLE_BUILD_NUM-$SHORT_SHA
+
+workflows:
+  ci-cd-pipeline:
+    jobs:
+      - build-test-and-publish:
+          filters:
+            branches:
+              only: main
